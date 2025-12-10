@@ -24,8 +24,7 @@ case "$cmd" in
         docker start "$CONTAINER"
       fi
       echo "Attaching to $CONTAINER ..."
-      docker exec -it "$CONTAINER" bash -c "./permissions.sh"
-      docker exec -it "$CONTAINER" bash
+      docker exec -it "$CONTAINER" bash -c "./permissions.sh; exec bash -l"
       exit 0
     fi
 
@@ -43,8 +42,8 @@ case "$cmd" in
       gdcn-local-base:latest \
       bash -c "sleep infinity"
 
-    docker exec -it "$CONTAINER" bash -c "./permissions.sh"
-    docker exec -it "$CONTAINER" bash
+    echo ">> Running permissions script and entering interactive shell..."
+    docker exec -it "$CONTAINER" bash -c "./permissions.sh; exec bash -l"
     ;;
   stop)
     if docker container inspect "$CONTAINER" >/dev/null 2>&1; then

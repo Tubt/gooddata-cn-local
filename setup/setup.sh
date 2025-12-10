@@ -30,6 +30,31 @@ curl_json() {
   [[ "${status}" =~ ^2 ]]
 }
 
+# ------------------------------------------------------------
+# Helper: wait for Kubernetes API server to be ready
+# ------------------------------------------------------------
+wait_for_api_server() {
+  echo ">> Waiting for Kubernetes API server to be ready..."
+  local max_attempts=30
+  local attempt=0
+  
+  while [ $attempt -lt $max_attempts ]; do
+    if kubectl cluster-info &>/dev/null; then
+      echo ">> Kubernetes API server is ready."
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    echo ">> API server not ready yet, retrying in 5s... (attempt $attempt/$max_attempts)"
+    sleep 5
+  done
+  
+  echo ">> WARNING: API server may not be fully ready, continuing anyway..." >&2
+  return 0
+}
+
+echo -e "\n\n>> Starting GoodData.CN setup script..."
+echo -e ">> Checking if cluster 'gdcluster' already exists...\n"
+
 # Check if k3d cluster 'gdcluster' already exists
 if k3d cluster list | grep -q "^gdcluster\s"; then
   echo ">> Cluster 'gdcluster' already exists. To start over, run 'k3d cluster delete gdcluster'."
@@ -39,17 +64,22 @@ fi
 ###
 # Find latest GoodData.CN Helm release
 ###
-LATEST_GDCN_CHART_VERSION=$(curl -fs https://artifacthub.io/api/v1/packages/helm/gooddata-cn/gooddata-cn/feed/rss |
-  awk -F'[<>]' '/<item>/{getline; if ($3 ~ /^[0-9.]+$/){print $3; exit}}')
+echo ">> Fetching latest GoodData.CN chart version..."
+LATEST_GDCN_CHART_VERSION=$(curl -fs https://artifacthub.io/api/v1/packages/helm/gooddata-cn/gooddata-cn/feed/rss 2>/dev/null |
+  awk -F'[<>]' '/<item>/{getline; if ($3 ~ /^[0-9.]+$/){print $3; exit}}' || true) || true
 
 # Fallback to previous default if the feed is unreachable or parsing fails
 LATEST_GDCN_CHART_VERSION=${LATEST_GDCN_CHART_VERSION:-3.36.0}
+echo ">> Using GoodData.CN chart version: ${LATEST_GDCN_CHART_VERSION}"
+echo ""
 
 ###
 # Interactive prompts for environment config
 ###
-read -resp ">> GoodData.CN license key: " GDCN_LICENSE_KEY
-echo
+echo -e "\n>> Please provide the following information:\n"
+printf ">> GoodData.CN license key: " >&2
+read -r GDCN_LICENSE_KEY
+echo ""
 if [ -z "$GDCN_LICENSE_KEY" ]; then
   echo -e "\n\n>> ERROR: GoodData.CN license key is required" >&2
   exit 1
@@ -67,8 +97,9 @@ GDCN_ORG_NAME=${GDCN_ORG_NAME:-Test, Inc.}
 read -ep ">> GoodData.CN admin username [default: admin]: " GDCN_ADMIN_USER
 GDCN_ADMIN_USER=${GDCN_ADMIN_USER:-admin}
 
-read -resp ">> GoodData.CN admin password: " GDCN_ADMIN_PASSWORD
-echo
+printf ">> GoodData.CN admin password: " >&2
+read -rs GDCN_ADMIN_PASSWORD
+echo ""
 if [ -z "$GDCN_ADMIN_PASSWORD" ]; then
   echo -e "\n\n>> ERROR: GoodData.CN admin password is required" >&2
   exit 1
@@ -83,8 +114,9 @@ GDCN_ADMIN_GROUP=${GDCN_ADMIN_GROUP:-adminGroup}
 read -ep ">> GoodData.CN first user email [default: admin@${GDCN_HOSTNAME}]: " GDCN_DEX_USER_EMAIL
 GDCN_DEX_USER_EMAIL=${GDCN_DEX_USER_EMAIL:-admin@$GDCN_HOSTNAME}
 
-read -resp ">> GoodData.CN first user password: " GDCN_DEX_USER_PASSWORD
-echo
+printf ">> GoodData.CN first user password: " >&2
+read -rs GDCN_DEX_USER_PASSWORD
+echo ""
 if [ -z "$GDCN_DEX_USER_PASSWORD" ]; then
   echo -e "\n\n>> ERROR: GoodData.CN first user password is required" >&2
   exit 1
@@ -96,7 +128,9 @@ GDCN_CHART_VERSION=${GDCN_CHART_VERSION:-$LATEST_GDCN_CHART_VERSION}
 read -ep ">> (optional) Docker Hub username: " DOCKER_USERNAME
 export DOCKER_USERNAME
 
-read -resp ">> (optional) Docker Hub password or personal access token: " DOCKER_PASSWORD
+printf ">> (optional) Docker Hub password or personal access token: " >&2
+read -rs DOCKER_PASSWORD
+echo ""
 export DOCKER_PASSWORD
 
 ###
@@ -131,6 +165,9 @@ k3d cluster create \
 ###
 echo -e "\n\n>> Switching kubectl context to k3d-gdcluster..."
 kubectl config use-context k3d-gdcluster
+
+# Wait for API server to be ready
+wait_for_api_server
 
 ###
 # Install Ingress NGINX via Helm
@@ -199,8 +236,13 @@ helm install gooddata-cn gooddata/gooddata-cn \
 
 # Check pod status
 echo -e "\n\n>> Waiting for all GoodData.CN pods to be ready..."
-kubectl wait --for=condition=ready --timeout=1800s pod -l '!job-name' -n gooddata-cn
-echo -e "\n\n>> All GoodData.CN pods are running and ready."
+if ! kubectl wait --for=condition=ready --timeout=1800s pod -l '!job-name' -n gooddata-cn 2>&1; then
+  echo -e "\n>> WARNING: Some pods may not be ready yet. Checking pod status..." >&2
+  kubectl get pods -n gooddata-cn || true
+  echo -e "\n>> Continuing with setup. Pods may still be starting up..." >&2
+else
+  echo -e "\n\n>> All GoodData.CN pods are running and ready."
+fi
 
 ###
 # Create GoodData.CN Organization

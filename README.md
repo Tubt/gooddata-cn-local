@@ -53,13 +53,28 @@ cd gooddata-cn-local
 
 ### 3. **Create the cluster**
 
-Inside the bootstrap container, run:
+Inside the bootstrap container (you should see a prompt like `gdcn@...:/workspace$`), run:
 
 ```bash
 ./setup.sh
 ```
 
-The script will ask you for a few details about the POC setup.
+The script will prompt you interactively for several details:
+
+- **GoodData.CN license key** (required) - Enter your license key
+- **GoodData.CN hostname** (default: `localhost`) - Press Enter to use default or type a custom hostname
+- **GoodData.CN organization ID** (default: `test`) - Press Enter to use default or type a custom ID
+- **GoodData.CN organization display name** (default: `Test, Inc.`) - Press Enter to use default or type a custom name
+- **GoodData.CN admin username** (default: `admin`) - Press Enter to use default or type a custom username
+- **GoodData.CN admin password** (required) - Enter a password (input will be hidden)
+- **GoodData.CN admin group** (default: `adminGroup`) - Press Enter to use default or type a custom group
+- **GoodData.CN first user email** (default: `admin@<hostname>`) - Press Enter to use default or type a custom email
+- **GoodData.CN first user password** (required) - Enter a password (input will be hidden)
+- **GoodData.CN chart version** (default: latest) - Press Enter to use latest or type a specific version
+- **Docker Hub username** (optional) - Press Enter to skip or provide your Docker Hub username
+- **Docker Hub password/PAT** (optional) - Press Enter to skip or provide your Docker Hub password/PAT
+
+> **Note:** The script may appear to hang after you run it, but it's actually waiting for your input. Start typing your license key when you see the first prompt. For password fields, your input will be hidden (no characters will appear as you type).
 
 **Note:** This POC is configured to serve requests on HTTP only. If running remotely, it's recommended to access the instance via some secure method (i.e. VPN or SSH port forwarding).
 
